@@ -1,0 +1,28 @@
+# Raw data: download it yourself (see README), never commit it
+data/*
+!data/.gitkeep
+
+# Generated results (figures are kept: the paper uses them)
+results/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv*/
+
+# LaTeX build files
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.synctex.gz
+paper/*.fdb_latexmk
+paper/*.fls
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

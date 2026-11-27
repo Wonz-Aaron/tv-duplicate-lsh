@@ -1,0 +1,16 @@
+\begin{table}
+\centering
+\caption{Training-selected operating point (highest training F1 with training fraction of comparisons $\le$ 5\%), test-set results, mean (SD) over 20 bootstraps.}
+\label{tab:headline}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Representation & Fraction & PQ & PC & F1* & Precision & Recall & F1 \\
+\midrule
+words & 0.0364 (0.0077) & 0.0055 (0.0014) & 0.655 (0.091) & 0.0109 (0.0027) & 0.706 (0.087) & 0.429 (0.067) & 0.529 (0.056) \\
+char 3-grams & 0.0332 (0.0112) & 0.0055 (0.0020) & 0.558 (0.123) & 0.0109 (0.0039) & 0.656 (0.112) & 0.410 (0.089) & 0.499 (0.088) \\
+char 4-grams & 0.0347 (0.0112) & 0.0045 (0.0012) & 0.495 (0.108) & 0.0089 (0.0023) & 0.628 (0.119) & 0.355 (0.083) & 0.448 (0.086) \\
+char 5-grams & 0.0322 (0.0122) & 0.0041 (0.0010) & 0.413 (0.119) & 0.0080 (0.0020) & 0.613 (0.149) & 0.301 (0.086) & 0.395 (0.093) \\
+all pairs (no LSH) & 1.0000 (0.0000) & 0.0003 (0.0000) & 1.000 (0.000) & 0.0006 (0.0001) & 0.678 (0.080) & 0.671 (0.065) & 0.671 (0.055) \\
+\bottomrule
+\end{tabular}
+\end{table}

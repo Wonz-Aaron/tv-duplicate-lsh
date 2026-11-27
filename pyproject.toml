@@ -1,0 +1,13 @@
+# Tool configuration only; dependencies are pinned in requirements.txt.
+[project]
+name = "tv-duplicate-lsh"
+version = "0.1.0"
+description = "Scalable TV product duplicate detection with character n-gram MinHash LSH"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]          # lets tests import the `src` package
+addopts = "-ra"
+# numpy overflow / invalid-value warnings are RuntimeWarnings: fail loudly
+filterwarnings = ["error::RuntimeWarning"]
