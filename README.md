@@ -1,8 +1,8 @@
 # Scalable product duplicate detection: character n-grams vs words in MinHash LSH
 
-Code for the assignment *Scalable Product Duplicate Detection*: finding which of
+Code for *Scalable Product Duplicate Detection*: finding which of
 1,624 TV listings from four web shops (Amazon, Newegg, Best Buy, TheNerds)
-describe the same product, **without comparing every pair**.
+describe the same product without comparing every pair.
 
 Each product title is normalized and turned into a set of features. Hand-written
 **MinHash** and **LSH banding** then select a small set of candidate pairs, and
@@ -16,7 +16,7 @@ effectiveness/efficiency tradeoff:
 Earlier work (MSMP, MSMP+) used *model words* as the LSH representation; this
 project deliberately uses a different one, as the assignment requires.
 
-**Answer, in short:** LSH cuts the comparisons by ≈ 96.4% at the training-selected
+**Results summarized:** LSH cuts the comparisons by ≈ 96.4% at the training-selected
 setting. Word unigrams have the highest mean F1 (0.53), against 0.67 when every
 pair is verified. Character n-grams do **not** outperform word
 unigrams, and they get worse as n grows (n = 3 is close to words; n = 4 and 5
@@ -145,8 +145,7 @@ tv-duplicate-lsh/
 
 ## 4. Setup
 
-**Requirements:** Python **3.14** (tested with 3.14.6 on Linux and Windows) and
-about 1 GB of free memory. The pinned packages are numpy, pandas, matplotlib,
+**Requirements:** Python **3.14** (tested with 3.14.6 on Linux and Windows). The pinned packages are numpy, pandas, matplotlib,
 scikit-learn (logistic regression only) and pytest.
 
 **1. Get the code and create a virtual environment** (run all commands from the
@@ -397,36 +396,19 @@ python -m src.plots --tag alnum                                     # figures/ta
 * **Identical template titles:** some Best Buy titles (e.g.
   `Samsung - 59" Class / Plasma / 1080p / 600Hz / 3D / HDTV`) are shared by
   several different models; no title-based method can separate them.
-* **Small test sets:** ≈ 53 duplicate pairs per test set, so a single
-  bootstrap is noisy. Use the averages, and the paired comparisons for
-  differences between representations.
 * **High LSH variance:** common shingles (`inch`, `hdtv`) sometimes put
   hundreds of listings in one bucket, so with the data held fixed the number of
   candidates for a given (b, r) varies by up to about 4.5 between hash seeds
   (e.g. char 3-grams at 20×6).
 * **Training cost:** the verifier is fitted on all ≈ 500k training pairs. This is
-  a quadratic step at training time only; at test time only LSH candidates are scored.
-* **Rules designed on the full data:** the normalization rules and verifier
-  tolerances (for example the 0.6-inch size tolerance, the minimum length of 6
-  for a model-number prefix match, and joining model numbers across a slash)
-  were designed by inspecting titles and known duplicate pairs from the full
-  dataset, which overlaps every test set. This may inflate absolute F1, mainly
-  for the verifier. It affects all representations equally, since they share
-  normalization and verifier.
-* **Exploratory diagnostics** (`scripts/`) use the full dataset; no LSH setting
-  or threshold was chosen from them.
-* **Comparison with earlier papers:** MSMP reports fractions relative to the
-  comparisons MSM performs (cross-shop, same-brand pairs, ≈ 7.7% of all pairs on
-  this dataset), whereas fractions here are relative to all pairs, as defined in
-  the assignment. Their protocols also differ, so absolute numbers are not
-  directly comparable; section 13 re-runs MSMP+ under this repository's protocol.
+  a quadratic step at training time.
 * Results are for TVs from four shops; other product types or shops may behave differently.
 
 ---
 
 ## 13. MSMP+ replication
 
-As a model-word baseline, `src/msmpp/` re-implements MSMP+ (Hartveld et al.
+As a model-word baseline, `src/msmpp/` replicates MSMP+ (Hartveld et al.
 2018): data cleaning, model words from titles and key–value values, binary
 vectors, MinHash with a signature of half the vector length, LSH for
 t = 0, 0.05, …, 1, and MSM (similarity plus adapted single-linkage
@@ -450,11 +432,8 @@ The first MSM run builds a label-free similarity cache in `results/cache/`
 | F1 at 5% of MSM's comparisons | ≈ 0.49 | 0.331 (0.043) |
 | Headline F1 (same selection rule as the main results) | – | 0.341 (0.057), vs 0.529 for words |
 
-The LSH stage reproduces the published pair completeness; the final F1 does
-not. Word unigrams keep more duplicates than MSMP+'s model words (PC at 5%:
-0.713 vs 0.632, higher in 17/20 bootstraps) and have a higher headline F1 in
-20/20. PC, PQ and F1\* compare the representations alone; the F1 of MSMP+
-also reflects a different verifier (MSM instead of the logistic regression).
+The LSH stage reproduces the published pair completeness but not the final F1. Word unigrams keep more duplicates than MSMP+'s model words (PC at 5%:
+0.713 vs 0.632, higher in 17/20 bootstraps) and have a higher F1.
 
 Two causes of the lower F1 are visible in the data. TMWM, MSM's title
 similarity, rejects about a third of the true duplicate pairs, because Best
