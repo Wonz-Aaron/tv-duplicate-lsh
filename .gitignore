@@ -4,6 +4,7 @@ data/*
 
 # Generated results (figures are kept: the paper uses them)
 results/*.csv
+results/cache/
 
 # Python
 __pycache__/

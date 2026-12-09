@@ -37,15 +37,7 @@ DATA_URL: str = "https://personal.eur.nl/frasincar/datasets/TVs-all-merged.zip"
 
 # Record IDs are a seeded shuffle of file order. The JSON file is grouped by
 # modelID (duplicates are adjacent), so file-order IDs would encode the gold
-# groups in ID adjacency.
-RECORD_ID_SEED: int = 20_261_124
-
-# featuresMap keys that are the modelID under another name (TheNerds only).
-# They are dropped at load time and never reach the predictor side.
-LEAKY_FEATURE_KEYS: frozenset[str] = frozenset({"Product Model:", "Manufacturer Part Number:"})
-
-# record_id assignment: a seeded permutation of the listings. The JSON file is
-# grouped by modelID, so file order would give duplicates consecutive ids.
+# groups in ID adjacency. Every bootstrap split depends on this seed.
 RECORD_ID_SEED: int = 2026
 
 # featuresMap keys that ARE the modelID under another name (TheNerds: 20/20

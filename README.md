@@ -16,9 +16,9 @@ effectiveness/efficiency tradeoff:
 Earlier work (MSMP, MSMP+) used *model words* as the LSH representation; this
 project deliberately uses a different one, as the assignment requires.
 
-**Answer, in short:** LSH cuts the comparisons by ≈ 96.5% at the training-selected
-setting. The best representation (word unigrams) keeps F1 = 0.53, against 0.67
-when every pair is verified. Character n-grams do **not** outperform word
+**Answer, in short:** LSH cuts the comparisons by ≈ 96.4% at the training-selected
+setting. Word unigrams have the highest mean F1 (0.53), against 0.67 when every
+pair is verified. Character n-grams do **not** outperform word
 unigrams, and they get worse as n grows (n = 3 is close to words; n = 4 and 5
 are clearly worse).
 
@@ -38,7 +38,8 @@ are clearly worse).
 10. [Configuration and options](#10-configuration-and-options)
 11. [Implementation notes](#11-implementation-notes)
 12. [Limitations](#12-limitations)
-13. [References](#13-references)
+13. [MSMP+ replication](#13-msmp-replication)
+14. [References](#14-references)
 
 ---
 
@@ -66,7 +67,10 @@ At fixed budgets (interpolated per bootstrap; descriptive):
 | char 5-grams | 0.516 | 0.457 | 0.668 | 0.542 |
 
 Paired over the same 20 splits, word unigrams have a higher PC at 5% than char
-3/4/5-grams in 17/20, 19/20 and 19/20 bootstraps.
+3/4/5-grams in 17/20, 19/20 and 19/20 bootstraps. The F1 differences are less
+consistent: word unigrams have a higher headline F1 than char 3/4/5-grams in
+12/20, 15/20 and 19/20 bootstraps, and a higher F1 at 5% than char 3-grams in
+only 13/20 (`results/tables/paired.csv`).
 
 ![PC, PQ, F1* and F1 against the fraction of comparisons](results/figures/tradeoff_2x2.png)
 
@@ -125,15 +129,16 @@ tv-duplicate-lsh/
 │   ├── verify_pairs.py       pair features, logistic-regression verifier, threshold tuning
 │   ├── evaluation.py         PQ, PC, F1*, fraction of comparisons, precision, recall, F1
 │   ├── experiments.py        bootstrap evaluation harness  -> results/metrics.csv
-│   └── plots.py              figures and tables            -> results/figures, results/tables
-├── scripts/                  exploratory diagnostics (full data; not used for any choice)
+│   ├── plots.py              figures and tables            -> results/figures, results/tables
+│   └── msmpp/                MSMP+ replication (section 13)
+├── scripts/                  exploratory diagnostics (full data; see section 12)
 │   ├── diag_jaccard.py       Jaccard distributions of duplicates vs non-duplicates
 │   └── diag_lsh.py           measured LSH candidate rates vs the theoretical S-curve
 ├── tests/                    pytest suite (one file per module)
-├── results/                  metrics.csv, timings.csv, verifier.csv (generated, not committed)
+├── results/                  metrics.csv, timings.csv, verifier.csv, msmpp_*.csv (generated, not committed)
 │   ├── figures/              PDF/PNG figures
 │   └── tables/               CSV and LaTeX tables
-└── paper/                    the paper
+└── paper/                    empty placeholder (the paper is not included)
 ```
 
 ---
@@ -203,11 +208,15 @@ python -m src.plots           # figures and tables   -> results/figures/, result
 without rerunning the experiment. For a quick smoke test (~1.5 min):
 
 ```bash
-python -m src.experiments --n-bootstraps 2
+python -m src.experiments --n-bootstraps 2 --tag smoke
 ```
 
-The exploratory diagnostic figures (full data; not used for any choice) are
-produced by two separate scripts (~1.5 min together):
+The tag writes the output to `results/metrics_smoke.csv` (and
+`timings_smoke.csv`, `verifier_smoke.csv`); without it, the smoke test would
+overwrite `results/metrics.csv`.
+
+The exploratory diagnostic figures (full data; exploratory only, see the
+disclosure in section 12) are produced by two separate scripts (~1.5 min together):
 
 ```bash
 python -m scripts.diag_jaccard    # -> results/figures/diag_jaccard.pdf/.png
@@ -240,8 +249,12 @@ The 2-bootstrap smoke test must print F1 0.4745 (0.0361) for word unigrams.
 The per-bootstrap lines must start with
 `seed  0: train 1003 records / 150 duplicates, test 621 records / 58 duplicates`.
 
-Only `results/timings.csv` and the `t_fit` column of `results/verifier.csv`
-differ between runs and machines: they contain wall-clock times.
+What differs between runs and machines:
+* `results/timings.csv`, the `t_fit` column of `results/verifier.csv` and the
+  `t_test_mean`/`t_test_sd` columns of `results/tables/headline.csv`, because they
+  contain wall-clock times;
+* the creation dates embedded in the figure PDFs, and tiny rendering
+  differences in the PNGs.
 
 ---
 
@@ -251,7 +264,9 @@ differ between runs and machines: they contain wall-clock times.
 pytest
 ```
 
-Expected: `167 passed` in about 30 seconds. Without the dataset, the tests
+Expected: `284 passed` in about a minute (283 passed, 1 skipped if you use
+the extracted JSON instead of the zip); 117 of them belong to the MSMP+
+replication (`tests/test_msmpp_*.py`). Without the dataset, the tests
 that need real data are **skipped** (they report how to get the data); all
 others still run.
 
@@ -303,7 +318,9 @@ and fit time per bootstrap.
 ## 9. Evaluation protocol and design decisions
 
 All decisions below were fixed **before** any test-set result was seen; they
-are recorded in `src/config.py`.
+are recorded in `src/config.py`. The normalization rules and verifier
+tolerances were designed by inspecting the full dataset, however (see
+section 12).
 
 * **Bootstrap.** For each of 20 seeds, 1,624 listings are drawn with
   replacement. The distinct drawn listings (≈ 63%) form the training set; the
@@ -314,8 +331,8 @@ are recorded in `src/config.py`.
   whose modelIDs differ only in case or punctuation (e.g. `LC70LE550U` /
   `LC-70LE550U`); they count as non-duplicates, which slightly penalizes the method.
 * **No leakage.** `modelID`, the JSON group keys and the `url` field (which
-  contains the modelID) never reach normalization, features, MinHash, LSH or
-  the verifier. TheNerds' `Product Model:` and `Manufacturer Part Number:`
+  often contains the modelID, e.g. for Amazon and TheNerds listings) never
+  reach normalization, features, MinHash, LSH or the verifier. TheNerds' `Product Model:` and `Manufacturer Part Number:`
   fields are dropped when loading. Record ids are assigned through a seeded
   shuffle, because the file is ordered by modelID.
 * **Pair universe.** All unordered pairs, same-shop pairs included (the data
@@ -384,24 +401,82 @@ python -m src.plots --tag alnum                                     # figures/ta
   bootstrap is noisy. Use the averages, and the paired comparisons for
   differences between representations.
 * **High LSH variance:** common shingles (`inch`, `hdtv`) sometimes put
-  hundreds of listings in one bucket, so the number of candidates for a given
-  (b, r) varies by up to a factor of 3 between hash seeds.
+  hundreds of listings in one bucket, so with the data held fixed the number of
+  candidates for a given (b, r) varies by up to about 4.5 between hash seeds
+  (e.g. char 3-grams at 20×6).
 * **Training cost:** the verifier is fitted on all ≈ 500k training pairs. This is
   a quadratic step at training time only; at test time only LSH candidates are scored.
-* **Exploratory diagnostics** (`scripts/`) use the full dataset; no setting
-  was chosen from them.
+* **Rules designed on the full data:** the normalization rules and verifier
+  tolerances (for example the 0.6-inch size tolerance, the minimum length of 6
+  for a model-number prefix match, and joining model numbers across a slash)
+  were designed by inspecting titles and known duplicate pairs from the full
+  dataset, which overlaps every test set. This may inflate absolute F1, mainly
+  for the verifier. It affects all representations equally, since they share
+  normalization and verifier.
+* **Exploratory diagnostics** (`scripts/`) use the full dataset; no LSH setting
+  or threshold was chosen from them.
 * **Comparison with earlier papers:** MSMP reports fractions relative to the
-  comparisons MSM performs (cross-shop, same-brand pairs, ≈ 7.6% of all pairs on
+  comparisons MSM performs (cross-shop, same-brand pairs, ≈ 7.7% of all pairs on
   this dataset), whereas fractions here are relative to all pairs, as defined in
   the assignment. Their protocols also differ, so absolute numbers are not
-  directly comparable.
+  directly comparable; section 13 re-runs MSMP+ under this repository's protocol.
 * Results are for TVs from four shops; other product types or shops may behave differently.
 
 ---
 
-## 13. References
+## 13. MSMP+ replication
 
-* van Bezu, R., Borst, S., Rijkse, R., Verhagen, J., Frasincar, F., Vandic, D.:
+As a model-word baseline, `src/msmpp/` re-implements MSMP+ (Hartveld et al.
+2018): data cleaning, model words from titles and key–value values, binary
+vectors, MinHash with a signature of half the vector length, LSH for
+t = 0, 0.05, …, 1, and MSM (similarity plus adapted single-linkage
+clustering) with its parameters tuned on training F1 for every t. It reuses
+this repository's data loader, MinHash, LSH, bootstrap splits, metrics and
+headline rule, so its results are paired with the main ones. No existing
+module changes behaviour: the main results still reproduce byte-identically.
+
+```bash
+python -m src.msmpp.lsh_stage    # LSH-only check, ~13 min   -> results/msmpp_lsh.csv
+python -m src.msmpp.experiment   # full MSMP+, ~15 min       -> results/msmpp_metrics.csv
+python -m src.plots              # also writes *_with_msmpp figures/tables and msmpp_replication.pdf
+```
+
+The first MSM run builds a label-free similarity cache in `results/cache/`
+(≈ 15 s, not committed).
+
+| 20 bootstraps, mean (SD) | Published | Here |
+|---|---|---|
+| PC at 10% of comparisons (LSH only, in-bag samples) | ≈ 0.80 | 0.749 (0.020); 0.789 relative to MSM's comparisons |
+| F1 at 5% of MSM's comparisons | ≈ 0.49 | 0.331 (0.043) |
+| Headline F1 (same selection rule as the main results) | – | 0.341 (0.057), vs 0.529 for words |
+
+The LSH stage reproduces the published pair completeness; the final F1 does
+not. Word unigrams keep more duplicates than MSMP+'s model words (PC at 5%:
+0.713 vs 0.632, higher in 17/20 bootstraps) and have a higher headline F1 in
+20/20. PC, PQ and F1\* compare the representations alone; the F1 of MSMP+
+also reflects a different verifier (MSM instead of the logistic regression).
+
+Two causes of the lower F1 are visible in the data. TMWM, MSM's title
+similarity, rejects about a third of the true duplicate pairs, because Best
+Buy's fractional diagonals are stored without separators (`54-5/8"` becomes
+`5458"`). In addition, Best Buy titles without a model number cannot be told
+apart from same-brand models with the same specifications.
+
+Choices where the papers are not specific (the full list is in
+`src/msmpp/__init__.py`):
+* the fixed-prime MinHash of `src/minhash.py` instead of a random prime;
+* for each t, the (b, r) whose threshold (1/b)^(1/r) is closest to t;
+* a hand-written brand list (Wikipedia's list misses Insignia, Coby and Dynex);
+* TMWM's internal weights set to 0.5;
+* a reduced parameter grid: β = 0, α ∈ {0.5, 0.6, 0.7}, γ ∈ {0.6, …, 0.9},
+  μ ∈ {0.3, …, 0.9}, ε ∈ {0.1, …, 0.9};
+* 20 bootstraps (the papers use 100 for LSH and 10 for MSM).
+
+---
+
+## 14. References
+
+* van Bezu, R., Borst, S., Rijkse, R., Verhagen, J., Vandic, D., Frasincar, F.:
   Multi-component similarity method for Web product duplicate detection. SAC 2015,
   pp. 761–768. ACM (2015). https://doi.org/10.1145/2695664.2695818
 * van Dam, I., van Ginkel, G., Kuipers, W., Nijenhuis, N., Vandic, D., Frasincar, F.:
@@ -409,6 +484,6 @@ python -m src.plots --tag alnum                                     # figures/ta
   SAC 2016, pp. 772–779. ACM (2016). https://doi.org/10.1145/2851613.2851861
 * Hartveld, A., van Keulen, M., Mathol, D., van Noort, T., Plaatsman, T., Frasincar, F.,
   Schouten, K.: An LSH-based model-words-driven product duplicate detection method.
-  CAiSE 2018, LNCS vol. 10816, pp. 149–161. Springer (2018).
+  CAiSE 2018, LNCS vol. 10816, pp. 409–423. Springer (2018).
   https://doi.org/10.1007/978-3-319-91563-0_25
 * Dataset: https://personal.eur.nl/frasincar/datasets/TVs-all-merged.zip

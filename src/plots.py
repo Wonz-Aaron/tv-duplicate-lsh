@@ -58,10 +58,11 @@ TABLE_METRICS = ("fraction", "pq", "pc", "f1_star", "precision", "recall", "f1")
 # ---------------------------------------------------------------------------
 # Aggregation
 # ---------------------------------------------------------------------------
-def aggregate(metrics: pd.DataFrame, cols: Sequence[str] = TABLE_METRICS) -> pd.DataFrame:
-    """Mean and SD over bootstraps per (representation, b, r), LSH rows only."""
+def aggregate(metrics: pd.DataFrame, cols: Sequence[str] = TABLE_METRICS,
+              keys: Sequence[str] = ("b", "r")) -> pd.DataFrame:
+    """Mean and SD over bootstraps per (representation, *keys), LSH rows only."""
     lsh = metrics[metrics["representation"] != ALL_PAIRS]
-    g = lsh.groupby(["representation", "b", "r"])
+    g = lsh.groupby(["representation", *keys])
     out = g[list(cols)].agg(["mean", "std"])
     out.columns = [f"{c}_{s}" for c, s in out.columns]
     out["n_seeds"] = g.size()
@@ -86,10 +87,10 @@ def _mean_sd(values: pd.Series) -> tuple[float, float]:
 
 
 def fixed_fraction_table(metrics: pd.DataFrame, fractions: Sequence[float] = config.REPORT_FRACTIONS,
-                         cols: Sequence[str] = ("pc", "pq", "f1_star", "f1")) -> pd.DataFrame:
+                         cols: Sequence[str] = ("pc", "pq", "f1_star", "f1"), series: dict = SERIES) -> pd.DataFrame:
     """DESCRIPTIVE: interpolated metrics at fixed fractions of comparisons, mean and SD over bootstraps."""
     rows = []
-    for rep in [r for r in SERIES if r in set(metrics["representation"])]:
+    for rep in [r for r in series if r in set(metrics["representation"])]:
         row = {"representation": rep}
         for frac in fractions:
             for col in cols:
@@ -99,7 +100,8 @@ def fixed_fraction_table(metrics: pd.DataFrame, fractions: Sequence[float] = con
     return pd.DataFrame(rows)
 
 
-def headline_table(metrics: pd.DataFrame, timings: pd.DataFrame | None = None) -> pd.DataFrame:
+def headline_table(metrics: pd.DataFrame, timings: pd.DataFrame | None = None,
+                   series: dict = SERIES) -> pd.DataFrame:
     """TRAINING-SELECTED: metrics at the headline (b, r) per representation, plus the no-LSH reference."""
     keys = ["seed", "representation", "b", "r"]
     sel = metrics[metrics["headline"] | (metrics["representation"] == ALL_PAIRS)].copy()
@@ -108,12 +110,12 @@ def headline_table(metrics: pd.DataFrame, timings: pd.DataFrame | None = None) -
         t["t_test"] = t[["t_shingle", "t_minhash", "t_lsh", "t_verify"]].sum(axis=1, min_count=1)
         sel = sel.merge(t[keys + ["t_test"]], on=keys, how="left")
     rows = []
-    for rep in [r for r in [*SERIES, ALL_PAIRS] if r in set(sel["representation"])]:
+    for rep in [r for r in [*series, ALL_PAIRS] if r in set(sel["representation"])]:
         g = sel[sel["representation"] == rep]
         row = {"representation": rep, "n_seeds": len(g)}
         for col in TABLE_METRICS + (("t_test",) if timings is not None else ()):
             row[f"{col}_mean"], row[f"{col}_sd"] = _mean_sd(g[col])
-        row["chosen"] = "" if rep == ALL_PAIRS else ", ".join(
+        row["chosen"] = "" if rep == ALL_PAIRS or g["b"].isna().all() else ", ".join(
             f"{int(b)}x{int(r)} ({n})" for (b, r), n in g.groupby(["b", "r"]).size()
             .sort_values(ascending=False, kind="mergesort").items())
         rows.append(row)
@@ -121,7 +123,7 @@ def headline_table(metrics: pd.DataFrame, timings: pd.DataFrame | None = None) -
 
 
 def paired_differences(metrics: pd.DataFrame, baseline: str = "words",
-                       target: float = config.HEADLINE_MAX_TRAIN_FRACTION) -> pd.DataFrame:
+                       target: float = config.HEADLINE_MAX_TRAIN_FRACTION, series: dict = SERIES) -> pd.DataFrame:
     """Per-bootstrap differences baseline - other in F1 (headline) and in PC/F1 at a fixed fraction.
 
     Paired: both representations are evaluated on the same bootstrap split, so
@@ -129,7 +131,7 @@ def paired_differences(metrics: pd.DataFrame, baseline: str = "words",
     """
     head = metrics[metrics["headline"]].set_index(["seed", "representation"])["f1"]
     rows = []
-    for rep in [r for r in SERIES if r != baseline and r in set(metrics["representation"])]:
+    for rep in [r for r in series if r != baseline and r in set(metrics["representation"])]:
         d_head = (head.xs(baseline, level="representation") - head.xs(rep, level="representation")).dropna()
         row = {"comparison": f"{baseline} - {rep}"}
         row["f1_headline_mean"], row["f1_headline_sd"] = _mean_sd(d_head)
@@ -164,9 +166,10 @@ def _style_axis(ax, metric: str) -> None:
         ax.axvline(frac, color=TEXT_2, linewidth=0.6, linestyle=(0, (1, 2)), zorder=0)
 
 
-def _draw(ax, agg: pd.DataFrame, metric: str, reference: float | None) -> None:
+def _draw(ax, agg: pd.DataFrame, metric: str, reference: float | None,
+          series: dict = SERIES, ref_label: str = "all pairs (no LSH)") -> None:
     _style_axis(ax, metric)
-    for rep, style in SERIES.items():
+    for rep, style in series.items():
         g = agg[agg["representation"] == rep].sort_values("fraction_mean")
         if g.empty:
             continue
@@ -177,17 +180,19 @@ def _draw(ax, agg: pd.DataFrame, metric: str, reference: float | None) -> None:
                 marker=style["marker"], markersize=3.2, markeredgecolor="white", markeredgewidth=0.5,
                 label=style["label"])
     if reference is not None:
-        ax.axhline(reference, color=TEXT_2, linewidth=0.9, linestyle=(0, (4, 2)), label="all pairs (no LSH)")
+        ax.axhline(reference, color=TEXT_2, linewidth=0.9, linestyle=(0, (4, 2)), label=ref_label)
     ax.set_ylabel(METRIC_LABELS[metric], fontsize=7, color=TEXT)
 
 
-def make_figures(metrics: pd.DataFrame, out_dir: Path, suffix: str = "") -> list[Path]:
+def make_figures(metrics: pd.DataFrame, out_dir: Path, suffix: str = "", series: dict = SERIES,
+                 agg: pd.DataFrame | None = None,
+                 ref_label: str = "all pairs (no LSH)") -> list[Path]:
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    agg = aggregate(metrics)
+    agg = aggregate(metrics) if agg is None else agg
     ref = metrics[metrics["representation"] == ALL_PAIRS]
     ref_f1 = float(ref["f1"].mean()) if len(ref) else None
     cm = 1 / 2.54
@@ -197,7 +202,7 @@ def make_figures(metrics: pd.DataFrame, out_dir: Path, suffix: str = "") -> list
     # 2 x 2 panel figure (one LNCS column width)
     fig, axes = plt.subplots(2, 2, figsize=(config.FIG_WIDTH_CM * cm, 10.5 * cm), sharex=True)
     for ax, metric, letter in zip(axes.flat, ("pc", "pq", "f1_star", "f1"), "abcd"):
-        _draw(ax, agg, metric, ref_f1 if metric == "f1" else None)
+        _draw(ax, agg, metric, ref_f1 if metric == "f1" else None, series, ref_label)
         ax.set_title(f"({letter})", fontsize=7, color=TEXT, loc="left")
     # label the reference lines once, in panel (a): smallest to the left of its line, others to the right
     for k, frac in enumerate(sorted(config.REPORT_FRACTIONS)):
@@ -209,7 +214,8 @@ def make_figures(metrics: pd.DataFrame, out_dir: Path, suffix: str = "") -> list
     handles, labels = axes[1, 1].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=6.5, frameon=False,
                labelcolor=TEXT, handlelength=2.6, columnspacing=1.5)
-    fig.tight_layout(rect=(0, 0.09, 1, 1))
+    legend_rows = -(-len(labels) // 3)
+    fig.tight_layout(rect=(0, 0.09 + 0.04 * max(legend_rows - 2, 0), 1, 1))   # room for a 3rd legend row
     for ext in ("pdf", "png"):
         path = out_dir / f"tradeoff_2x2{suffix}.{ext}"
         fig.savefig(path, dpi=300)
@@ -219,11 +225,18 @@ def make_figures(metrics: pd.DataFrame, out_dir: Path, suffix: str = "") -> list
     # one figure per metric (for layouts that need them separately)
     for metric, name in (("pc", "pc"), ("pq", "pq"), ("f1_star", "f1star"), ("f1", "f1")):
         fig, ax = plt.subplots(figsize=(config.FIG_WIDTH_CM * cm, 6.0 * cm))
-        _draw(ax, agg, metric, ref_f1 if metric == "f1" else None)
+        _draw(ax, agg, metric, ref_f1 if metric == "f1" else None, series, ref_label)
         ax.set_xlabel("fraction of comparisons", fontsize=7, color=TEXT)
-        ax.legend(fontsize=6.5, frameon=False, labelcolor=TEXT, handlelength=2.6,
-                  loc="lower right" if metric in ("pc", "f1") else "upper right")
-        fig.tight_layout()
+        handles, labels = ax.get_legend_handles_labels()
+        if len(labels) <= 5:
+            ax.legend(fontsize=6.5, frameon=False, labelcolor=TEXT, handlelength=2.6,
+                      loc="lower right" if metric in ("pc", "f1") else "upper right")
+            fig.tight_layout()
+        else:   # many series (e.g. with the MSMP+ replication): legend below the plot
+            fig.set_size_inches(config.FIG_WIDTH_CM * cm, 8.0 * cm)
+            fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=6.5, frameon=False,
+                       labelcolor=TEXT, handlelength=2.6, columnspacing=1.5)
+            fig.tight_layout(rect=(0, 0.2, 1, 1))
         path = out_dir / f"{name}_vs_fraction{suffix}.pdf"
         fig.savefig(path)
         written.append(path)
@@ -238,13 +251,14 @@ def _fmt(mean: float, sd: float, digits: int = 3) -> str:
     return "--" if np.isnan(mean) else f"{mean:.{digits}f} ({sd:.{digits}f})"
 
 
-def to_latex(df: pd.DataFrame, columns: dict[str, str], caption: str, label: str) -> str:
+def to_latex(df: pd.DataFrame, columns: dict[str, str], caption: str, label: str,
+             series: dict = SERIES) -> str:
     """Minimal booktabs table; `columns` maps a base column name to its header ("x" -> x_mean/x_sd)."""
     lines = [r"\begin{table}", r"\centering", rf"\caption{{{caption}}}", rf"\label{{{label}}}",
              r"\begin{tabular}{l" + "r" * len(columns) + "}", r"\toprule",
              " & ".join(["Representation", *columns.values()]) + r" \\", r"\midrule"]
     for _, row in df.iterrows():
-        name = SERIES.get(row.iloc[0], {}).get("label", "all pairs (no LSH)" if row.iloc[0] == ALL_PAIRS else row.iloc[0])
+        name = series.get(row.iloc[0], {}).get("label", "all pairs (no LSH)" if row.iloc[0] == ALL_PAIRS else row.iloc[0])
         cells = [_fmt(row[f"{c}_mean"], row[f"{c}_sd"], 4 if c in ("fraction", "pq", "f1_star") else 3)
                  for c in columns]
         lines.append(" & ".join([name, *cells]) + r" \\")
@@ -315,6 +329,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(report(tables, metrics["seed"].nunique()))
     print(f"\nFigures: {', '.join(p.name for p in figures)} in {config.FIGURES_DIR}")
     print(f"Tables:  headline/fixed_fraction/paired{suffix}.csv (+ .tex) in {config.RESULTS_DIR / 'tables'}")
+    # MSMP+ replication (src/msmpp): separate *_with_msmpp outputs; the outputs above are never touched
+    if not suffix and (config.RESULTS_DIR / "msmpp_metrics.csv").exists():
+        from src.msmpp.figures import run as run_msmpp
+
+        print("\n" + run_msmpp(metrics, timings))
 
 
 if __name__ == "__main__":
